@@ -1,0 +1,367 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{gensymb}
+\usepackage[hidelinks]{hyperref}
+
+\newtcolorbox{idea}{colback=blue!4,colframe=blue!50!black,title=Idea chiave,fonttitle=\bfseries,breakable}
+\newtcolorbox{attenzione}{colback=red!4,colframe=red!60!black,title=Attenzione,fonttitle=\bfseries,breakable}
+\newcommand{\ok}{\textcolor{green!50!black}{\checkmark}}
+\newcommand{\dB}{\,\mathrm{dB}}
+\newcommand{\rads}{\,\mathrm{rad/s}}
+
+\title{Automatic Control -- Lab 11\\[2pt]\large Traduzione delle specifiche e progetto di $G_c$ e $G_f$\\ Guida passo-passo ai Problemi 1--8}
+\author{}
+\date{A.A. 2026--2027}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\bigskip
+
+\begin{idea}
+Ogni problema si risolve con la \textbf{stessa ricetta in 5 passi}. Il Problema~1 è svolto riga per riga;
+per gli altri sono riportati i conti essenziali, il controllore e la verifica. Tutti i risultati sono stati
+verificati numericamente (risposta in frequenza e simulazione). Gli script MATLAB \texttt{P1.m}\,\dots\,\texttt{P8.m}
+riproducono i conti.
+\end{idea}
+
+%=====================================================================
+\section{Schema di riferimento e formule}
+
+\begin{center}
+\begin{tikzpicture}[>=Stealth,node distance=1.0cm,
+  blk/.style={draw,minimum height=7mm,minimum width=10mm},
+  sum/.style={draw,circle,inner sep=1.2pt}]
+\node (r) {$r$};
+\node[blk,right=0.6 of r] (Gr) {$G_r$};
+\node[sum,right=0.6 of Gr] (s1) {};
+\node[blk,right=0.6 of s1] (Gc) {$G_c$};
+\node[blk,right=0.6 of Gc] (Ga) {$G_a$};
+\node[sum,right=0.6 of Ga] (s2) {};
+\node[blk,right=0.6 of s2] (Gp) {$G_p$};
+\node[sum,right=0.6 of Gp] (s3) {};
+\node[right=0.8 of s3] (y) {$y$};
+\node[above=0.5 of s2] (da) {$d_a$};
+\node[above=0.5 of s3] (dp) {$d_p$};
+\node[blk,below=1.0 of Gp] (Gs) {$G_s$};
+\node[sum,left=1.4 of Gs] (s4) {};
+\node[blk,left=1.4 of s4] (Gf) {$G_f$};
+\node[below=0.5 of s4] (ds) {$d_s$};
+\draw[->] (r)--(Gr); \draw[->] (Gr)--(s1); \draw[->] (s1)--(Gc); \draw[->] (Gc)--(Ga);
+\draw[->] (Ga)--(s2); \draw[->] (s2)--(Gp); \draw[->] (Gp)--(s3); \draw[->] (s3)--(y);
+\draw[->] (da)--(s2); \draw[->] (dp)--(s3); \draw[->] (ds)--(s4);
+\draw[->] ($(s3)!0.5!(y)$) |- (Gs); \draw[->] (Gs)--(s4); \draw[->] (s4)--(Gf);
+\draw[->] (Gf) -| node[pos=0.95,left]{$-$} (s1);
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+\item Guadagno statico desiderato: $K_d = \dfrac{G_r}{G_s G_f}$ $\Rightarrow$ \fbox{$G_f = \dfrac{1}{K_d G_s}$} (qui $G_r=1$).
+\item Funzione d'anello: $L = G_c G_a G_p G_s G_f = \dfrac{G_c G_a G_p}{K_d}$; \quad $S=\dfrac1{1+L}$, \quad $T=\dfrac{L}{1+L}$.
+\item Controllore: $G_c(s)=\dfrac{K_c}{s^\nu}\,R_d(s)\,R_i(s)$ con
+\[
+R_d(s)=\frac{1+\tau_d s}{1+\frac{\tau_d}{m_d}s}\ \text{(anticipatrice)},\qquad
+R_i(s)=\frac{1+\frac{\tau_i}{m_i}s}{1+\tau_i s}\ \text{(attenuatrice)}.
+\]
+La rete anticipatrice dà al massimo $\varphi_{\max}=\arcsin\frac{m_d-1}{m_d+1}$ alla pulsazione
+$\omega=\sqrt{m_d}/\tau_d$, dove alza il modulo di $\sqrt{m_d}$. Inversamente $m_d=\frac{1+\sin\varphi}{1-\sin\varphi}$.
+\item Errore $e=K_d r - y$; contributi:
+\end{itemize}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+sorgente & $e(s)$ & a regime\\\midrule
+riferimento $r$ & $K_d\,S\,r$ & teorema del valore finale\\
+$d_a$ (ingresso di $G_p$) & $-G_p\,S\,d_a$ & valore finale\\
+$d_p$ (uscita) & $-S\,d_p$ & valore finale, oppure $a_p|S(j\omega_p)|$\\
+$d_s$ (sensore) & $\frac{T}{G_s}\,d_s$ & $a_s|T(j\omega_s)|/G_s$\\\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{attenzione}
+La posizione dei disturbi ($d_a$ tra $G_a$ e $G_p$, $d_s$ all'uscita di $G_s$) è coerente con i risultati del
+foglio (es.\ P4: $|K_c|\ge 41.6$ per $d_a$ si ottiene solo se $d_a$ entra dopo $G_a$). Per P5--P8 ($G_s\neq1$)
+confrontala comunque con lo schema delle slide.
+\end{attenzione}
+
+\subsection*{I 5 passi}
+\begin{enumerate}
+\item \textbf{Vincoli statici} $\Rightarrow$ tipo $\nu$, $|K_c|_{\min}$, segno di $K_c$.
+\item \textbf{Disturbi sinusoidali} $\Rightarrow$ $|S(j\omega)|\le M_S^{LF}$ per $\omega\le\omega_p$, $|T(j\omega)|\le M_T^{HF}$ per $\omega\ge\omega_s$.
+\item \textbf{Specifiche dinamiche} $\Rightarrow$ $\zeta$, $T_p$, $S_p$, margine di fase, intervallo per $\omega_c$.
+\item \textbf{Progetto} su Bode/Nichols con reti anticipatrici/attenuatrici.
+\item \textbf{Verifica} in simulazione; se serve si itera.
+\end{enumerate}
+
+\subsection*{Formule del passo 3 (modello del 2\textsuperscript{o} ordine)}
+\[
+\zeta=\frac{|\ln\hat s|}{\sqrt{\pi^2+\ln^2\hat s}},\qquad
+T_p=\frac{1}{2\zeta\sqrt{1-\zeta^2}},\qquad
+\frac{\omega_c}{\omega_n}=\sqrt{\sqrt{1+4\zeta^4}-2\zeta^2},
+\]
+\[
+\text{PM}\approx\arctan\frac{2\zeta}{\sqrt{\sqrt{1+4\zeta^4}-2\zeta^2}},\qquad
+\omega_n t_r=\frac{\pi-\arccos\zeta}{\sqrt{1-\zeta^2}},\qquad
+t_{s,5\%}\approx\frac{3}{\zeta\omega_n}.
+\]
+
+\begin{center}
+\begin{tabular}{cccccccc}
+\toprule
+P & $\hat s$ & $\zeta$ & $T_p$ [dB] & $S_p$ [dB] & PM $\approx$ & $\omega_c\ge$ ($t_r$) & $\omega_c\ge$ ($t_s$)\\\midrule
+1 & 10\% & 0.59 & 0.41 & 2.68 & 57--59\degree{} & 0.66 & 0.31\\
+2 & 8\%  & 0.63 & 0.21 & 2.47 & 58--61\degree{} & 0.81 & 0.33\\
+3 & 12\% & 0.56 & 0.66 & 2.88 & 55--56\degree{} & 0.97 & 0.50\\
+4 & 15\% & 0.52 & 1.06 & 3.20 & 53\degree{} & 0.55 & 0.32\\
+5 & 12\% & 0.56 & 0.66 & 2.88 & 55--56\degree{} & 0.78 & 0.80\\
+6 & 9\%  & 0.61 & 0.30 & 2.58 & 58--60\degree{} & 0.85 & 0.44\\
+7 & 13\% & 0.55 & 0.79 & 2.99 & 54--55\degree{} & 1.07 & 0.69\\
+8 & 14\% & 0.53 & 0.92 & 3.09 & 53--54\degree{} & 0.77 & 0.33\\\bottomrule
+\end{tabular}
+\end{center}
+Sono \emph{stime}: conviene puntare a PM di 60--70\degree{} perché la rete attenuatrice ``ruba'' fase e i dipoli lenti
+aumentano la sovraelongazione. La parola finale la dà la simulazione.
+
+%=====================================================================
+\section{Problema 1 -- svolto per intero}
+
+$G_p(s)=\dfrac{25}{s^3+3.3s^2+2s}=\dfrac{25}{s(s+0.8)(s+2.5)}$, $G_a=0.095$, $G_s=1$, $K_d=1\Rightarrow G_f=1$.
+Impianto di tipo 1 con $\lim_{s\to0}sG_p=12.5$; $G_aG_p>0\Rightarrow K_c>0$.
+
+\subsection*{Passo 1 -- vincoli statici}
+\textbf{(S2) rampa.} Con $\nu=0$ l'anello è di tipo 1: $K_v=\lim sL = K_c\cdot0.095\cdot12.5=1.1875K_c$,
+\[
+|e_r^\infty|=\frac{K_d R_0}{K_v}=\frac{1}{1.1875K_c}\le0.15\ \Rightarrow\ K_c\ge5.614.
+\]
+\textbf{(S3) $d_a$ costante.} Per $s\to0$: $\dfrac{G_p}{1+L}\to\dfrac{G_p}{L}=\dfrac{K_d}{G_cG_a}$, quindi
+\[
+|e_{d_a}^\infty|=\frac{5.5\cdot10^{-3}}{0.095\,K_c}\le1.5\cdot10^{-2}\ \Rightarrow\ K_c\ge3.86.
+\]
+L'integratore di $G_p$ non annulla $d_a$ perché $d_a$ entra \emph{prima} dell'integratore.
+Scelta: $\nu=0$, $K_c=6$.
+
+\subsection*{Passo 2 -- disturbi sinusoidali}
+\[
+|S(j\omega)|\le\frac{5\cdot10^{-4}}{2\cdot10^{-2}}=0.025\ (-32\dB),\ \omega\le0.02;\qquad
+|T(j\omega)|\le\frac{5\cdot10^{-4}\cdot G_s}{10^{-1}}=0.005\ (-46\dB),\ \omega\ge40.
+\]
+Sul Bode di $L$: $|L|\gtrsim32\dB$ per $\omega\le0.02$ e $|L|\lesssim-46\dB$ per $\omega\ge40$ (zone proibite in Fig.~\ref{fig:bode}).
+I limiti del foglio ($\omega_c\ge0.25$, $\omega_c\le1.4$) corrispondono a supporre una pendenza media di $|L|$ di circa $-30\dB$/dec.
+
+\subsection*{Passo 3 -- specifiche dinamiche}
+$\hat s\le10\%\Rightarrow\zeta=0.59$, PM $\approx58\degree{}$; $t_r\le3$\,s $\Rightarrow\omega_c\ge0.66$; $t_s\le12$\,s $\Rightarrow\omega_c\ge0.31$.
+Finestra: $0.66\lesssim\omega_c\lesssim1.4$. Scelgo $\omega_c^*=1.2\rads$.
+
+\subsection*{Passo 4 -- progetto}
+$L_0=\dfrac{14.25}{s(s+0.8)(s+2.5)}$; a $\omega=1.2$: $|L_0|=+9.45\dB$, $\angle L_0=-172\degree{}$.
+\begin{enumerate}
+\item \textbf{Fase}: obiettivo PM $=65\degree{}$ (5\degree{} di scorta per la rete attenuatrice) $\Rightarrow$ $\varphi=-115\degree{}-(-172\degree{})=57\degree{}$.
+\[
+m_d=\frac{1+\sin57\degree{}}{1-\sin57\degree{}}=11.4,\qquad \tau_d=\frac{\sqrt{m_d}}{\omega_c^*}=2.81\,\mathrm{s},\qquad
+R_d=\frac{1+2.81s}{1+0.246s}.
+\]
+Alza il modulo di $\sqrt{11.4}\to+10.6\dB$.
+\item \textbf{Modulo}: ora $|L(j1.2)|\approx20\dB$ $\Rightarrow$ $m_i=10$, zero una decade sotto $\omega_c^*$ ($0.12\rads$):
+\[
+\tau_i=\frac{m_i}{0.12}=83.4\,\mathrm{s},\qquad R_i=\frac{1+8.34s}{1+83.4s}.
+\]
+Non si può ridurre $K_c$ al posto della rete attenuatrice: $K_c\ge5.614$ è imposto dall'errore a rampa;
+la rete attenuatrice abbassa il modulo solo a medio-alte frequenze.
+\end{enumerate}
+\begin{tcolorbox}[colback=green!4,colframe=green!40!black]
+\[
+G_c(s)=6\cdot\frac{1+2.81s}{1+0.246s}\cdot\frac{1+8.34s}{1+83.4s},\qquad G_f=1.
+\]
+\end{tcolorbox}
+
+\begin{figure}[h]
+\centering\includegraphics[width=.75\textwidth]{fig/bode_p1.pdf}
+\caption{P1: Bode di $L_0$ e di $L$ finale con le zone proibite dei disturbi.}\label{fig:bode}
+\end{figure}
+
+\subsection*{Passo 5 -- verifica}
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+specifica & ottenuto & limite & \\\midrule
+$\omega_c$ / PM / GM & $1.21\rads$ / 59.7\degree{} / 14.1 dB & & \\
+$|e_r^\infty|$ & 0.140 & 0.15 & \ok\\
+$|e_{d_a}^\infty|$ & $9.6\cdot10^{-3}$ & $1.5\cdot10^{-2}$ & \ok\\
+$|e_{d_p}^\infty|$ & $1.1\cdot10^{-4}$ & $5\cdot10^{-4}$ & \ok\\
+$|e_{d_s}^\infty|$ & $2.5\cdot10^{-5}$ & $5\cdot10^{-4}$ & \ok\\
+$\hat s$ & 8.5\% & 10\% & \ok\\
+$t_r$ (0--100\%) & 1.67 s & 3 s & \ok\\
+$t_{s,5\%}$ & 10.7 s & 12 s & \ok\\\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{idea}
+Con $\omega_c^*=0.8$--$1.0$ e zero della rete attenuatrice a $\omega_c/10$ tutto torna \textbf{tranne} $t_s$ (14--15 s):
+la coppia polo--zero lenta della rete attenuatrice crea una ``coda'' lenta nella risposta al gradino.
+Alzando $\omega_c^*$ a 1.2 anche la rete attenuatrice sale e la coda si esaurisce prima.
+Avvicinare lo zero ($\omega_c/4$) accorcia la coda ma ruba fase, e $\hat s$ aumenta.
+\end{idea}
+
+%=====================================================================
+\section{Problema 2}
+$G_p=\dfrac{40}{s^2+3s+4.5}$ (tipo 0, guadagno 8.89), $G_a=-0.09<0\Rightarrow K_c<0$; $G_f=1$.
+
+\textbf{Passo 1.} Rampa con errore finito $\Rightarrow\nu=1$; $K_v=0.8|K_c|$:
+$\frac{1}{0.8|K_c|}\le0.35\Rightarrow|K_c|\ge3.57$. $d_a$ costante: $e=0$ grazie a $\nu=1$.
+$d_p$ rampa: $\frac{3\cdot10^{-3}}{0.8|K_c|}\le10^{-3}\Rightarrow|K_c|\ge3.75$. Scelta $K_c=-4$.
+
+\textbf{Passo 2.} $|T|\le2\cdot10^{-4}/10^{-2}=0.02$ ($-34\dB$) per $\omega\ge50$.
+
+\textbf{Passo 3.} $\zeta=0.63$, PM $\approx60\degree{}$, $\omega_c\ge0.81$.
+
+\textbf{Passo 4.} A $\omega_c^*=2.2$: $|L_0|=-0.1\dB$, $\angle L_0=-183\degree{}$ $\Rightarrow\varphi=68\degree{}$ (PM obiettivo 65\degree{}).
+Una sola rete richiederebbe $m_d\approx26$: meglio \textbf{due reti} da 34\degree{} ($m_d=3.53$, $\tau_d=0.854$\,s).
+Modulo residuo $+10.9\dB\Rightarrow m_i=3.5$, zero a $\omega_c/7$, $\tau_i=11.13$\,s.
+\[
+G_c(s)=-\frac{4}{s}\left(\frac{1+0.854s}{1+0.242s}\right)^2\frac{1+3.18s}{1+11.13s}.
+\]
+\textbf{Verifica.} $\omega_c=2.22$, PM $=58.5\degree{}$, $e_r=0.31$, $e_{d_a}=0$, $e_{d_p}=9.4\cdot10^{-4}$, $e_{d_s}=4\cdot10^{-6}$,
+$\hat s=6.4\%$, $t_r=1.04$\,s, $t_s=7.1$\,s \ok
+
+%=====================================================================
+\section{Problema 3}
+$G_p=\dfrac{100}{(s+1)(s+4.5)}$ (tipo 0, guadagno 22.2), $G_a=0.014$, $G_f=1$.
+
+\textbf{Passo 1.} $\nu=1$, $K_v=0.311K_c$: $\frac{1}{0.311K_c}\le0.15\Rightarrow K_c\ge21.43$; $e_{d_a}=0$. Scelta $K_c=22$.
+
+\textbf{Passo 2.} $|S|\le2\cdot10^{-3}/0.16=0.0125$ ($-38\dB$, $\omega\le0.03$);
+$|T|\le8\cdot10^{-4}/0.2=0.004$ ($-48\dB$, $\omega\ge60$).
+
+\textbf{Passo 3.} $\zeta=0.56$, PM $\approx56\degree{}$, $\omega_c\ge0.97$ (e $\omega_c\lesssim1.9$ da $d_s$).
+
+\textbf{Passo 4.} A $\omega_c^*=1.8$: $|L_0|=+4.7\dB$, $\angle L_0=-172.7\degree{}$ $\Rightarrow\varphi=62.7\degree{}$ (PM obiettivo 70\degree{}):
+una rete $m_d=17$, $\tau_d=2.29$\,s; modulo residuo $+17\dB\Rightarrow m_i=7.07$, zero a $\omega_c/5$, $\tau_i=19.6$\,s.
+\[
+G_c(s)=\frac{22}{s}\cdot\frac{1+2.29s}{1+0.135s}\cdot\frac{1+2.78s}{1+19.6s}.
+\]
+\textbf{Verifica.} $\omega_c=1.83$, PM $=59.7\degree{}$, $e_r=0.146$, $e_{d_a}=0$, $e_{d_p}=8.1\cdot10^{-4}$, $e_{d_s}=6.8\cdot10^{-5}$,
+$\hat s=9.9\%$, $t_r=1.06$\,s, $t_s=5.9$\,s \ok
+
+%=====================================================================
+\section{Problema 4}
+$G_p=\dfrac{-30}{s(s+1)(s+2)}$ (tipo 1, guadagno di velocità $-15$) $\Rightarrow K_c<0$; $G_f=1$.
+
+\textbf{Passo 1} ($\nu=0$ basta). $K_v=0.09|K_c|$. Rampa: $|K_c|\ge44.4$; $d_a$: $\frac{2.5\cdot10^{-3}}{0.006|K_c|}\le10^{-2}\Rightarrow|K_c|\ge41.6$;
+$d_p$ rampa: $\frac{8.5\cdot10^{-3}}{0.09|K_c|}\le1.5\cdot10^{-3}\Rightarrow|K_c|\ge62.96$. Scelta $K_c=-65$.
+
+\textbf{Passo 2.} $|T|\le5\cdot10^{-4}/0.05=0.01$ ($-40\dB$, $\omega\ge40$).
+
+\textbf{Passo 3.} $\zeta=0.52$, PM $\approx53\degree{}$, $\omega_c\ge0.55$.
+
+\textbf{Passo 4.} A $\omega_c^*=1.5$: $|L_0|=+4.8\dB$, $\angle L_0=-183\degree{}$ $\Rightarrow\varphi=73\degree{}$ (PM obiettivo 70\degree{}):
+\textbf{tre reti} da 24.4\degree{} ($m_d=2.41$, $\tau_d=1.034$\,s); modulo residuo $+16.2\dB\Rightarrow m_i=6.46$, zero a $\omega_c/5$, $\tau_i=21.5$\,s.
+\[
+G_c(s)=-65\left(\frac{1+1.034s}{1+0.430s}\right)^3\frac{1+3.33s}{1+21.5s}.
+\]
+\textbf{Verifica.} $\omega_c=1.53$, PM $=59.5\degree{}$, $e_r=0.171$, $e_{d_a}=6.4\cdot10^{-3}$,
+$e_{d_p}=1.45\cdot10^{-3}$ (limite $1.5\cdot10^{-3}$: ecco perché $K_c$ non può scendere), $e_{d_s}=2\cdot10^{-5}$,
+$\hat s=13.4\%$, $t_r=1.26$\,s, $t_s=7.9$\,s \ok
+
+%=====================================================================
+\section{Problemi 5--8}
+
+\subsection{Cosa cambia}
+Sono ``gemelli'' di P1--P4, ma con $G_s\neq1$, $K_d\neq1$ e disturbi più severi.
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+P & $G_s$ & $K_d$ & $G_f=1/(K_dG_s)$ & $G_a/K_d$\\\midrule
+5 & 2 & 4 & 1/8 & $0.095$ (come P1)\\
+6 & 3 & 3 & 1/9 & $-0.09$ (come P2)\\
+7 & 0.5 & 8 & 1/4 & $0.014$ (come P3)\\
+8 & 10 & 10 & 1/100 & $0.006$ (come P4)\\\bottomrule
+\end{tabular}
+\end{center}
+Quindi $L=G_cG_aG_p/K_d$ è identica a quella del problema gemello. Nei vincoli su $d_s$ compare $G_s$:
+$|T|\le e_{\max}G_s/a_s$. I disturbi a rampa/parabola impongono $\nu=1$: l'anello diventa di \textbf{tipo 2}.
+
+\subsection{Passi 1--2}
+\begin{itemize}
+\item \textbf{P5}: $d_a=D_{a0}t$ entra prima dell'integratore di $G_p$ $\Rightarrow\nu=1$;
+$|e_{d_a}|=\frac{D_{a0}K_d}{K_cG_a}=\frac{0.0579}{K_c}<5.8\Rightarrow K_c>0.01$; $e_r=0$.
+$|S|\le0.018$ ($-35\dB$, $\omega\le0.02$); $|T|\le1.25\cdot10^{-4}\cdot2/0.1=2.5\cdot10^{-3}$ ($-52\dB$, $\omega\ge40$).
+\item \textbf{P6}: $d_p=D_{p0}t^2\Rightarrow\nu=1$; $e=\frac{2D_{p0}}{K_a}$, $K_a=\lim s^2L=0.8|K_c|\Rightarrow|K_c|>0.02$;
+$e_{d_a}=0$; $|T|\le9.9\cdot10^{-3}$ ($-40\dB$, $\omega\ge50$); $K_c<0$.
+\item \textbf{P7}: $d_a$ rampa $\Rightarrow\nu=1$, $\frac{0.107}{K_c}<2.14\Rightarrow K_c>0.05$;
+$|S|\le0.032$ ($-30\dB$, $\omega\le0.03$); $|T|\le4\cdot10^{-3}$ ($-48\dB$, $\omega\ge60$).
+\item \textbf{P8}: $d_p$ parabola $\Rightarrow\nu=1$, $K_a=0.09|K_c|$, $\frac{2\cdot8.5\cdot10^{-3}}{0.09|K_c|}<0.94\Rightarrow|K_c|>0.2$;
+$K_c<0$; $|T|\le3.2\cdot10^{-3}$ ($-50\dB$, $\omega\ge40$).
+\end{itemize}
+Novità: $|K_c|_{\min}$ è minuscolo, quindi \textbf{$K_c$ è un grado di libertà}: al posto della rete attenuatrice
+si sceglie $K_c$ in modo che $|L(j\omega_c^*)|=1$.
+
+\subsection{Passo 4 -- perché il progetto ``classico'' non basta}
+Con tipo 2 la fase di $L$ parte da $-180\degree{}$ e i poli dell'impianto la abbassano ancora (in P5 a $\omega=1$ si è a $-253\degree{}$):
+servono circa 130\degree{} di anticipo, cioè tre reti.
+
+\begin{attenzione}
+Primo tentativo su P5 (ricetta di P1): tre reti uguali da 46\degree{} centrate in $\omega_c^*=1$, $K_c\approx0.095$.
+PM $=65\degree{}$, tutto bene sul Bode\dots\ ma in simulazione $\hat s=15\%$ e $t_s=14$\,s.
+In anello chiuso compare una \textbf{coppia complessa lenta} ($\approx-0.23\pm j0.23$): tra $0.1$ e $0.5\rads$ la fase di $L$
+resta vicina a $-180\degree{}$ con $|L|>1$. Il margine di fase ``vede'' solo $\omega_c$, non questa zona.
+\end{attenzione}
+
+\textbf{Soluzione}: una rete anticipatrice va messa \textbf{molto in basso} (zero a circa $0.1\rads$, $m_d\approx20$) per sollevare
+la fase già a bassa frequenza; le altre due hanno lo zero vicino ai poli dell'impianto (circa $1\rads$) e li compensano quasi.
+Con $R_d(z,m)=\dfrac{1+s/z}{1+s/(mz)}$:
+\begin{center}
+\begin{tabular}{ccc}
+\toprule
+P & $G_c(s)$ & $G_f$\\\midrule
+5 & $\frac{0.1}{s}\,R_d(0.8,18)^2\,R_d(0.1,20)$ & 1/8\\[3pt]
+6 & $-\frac{0.073}{s}\,R_d(0.9,18)^2\,R_d(0.065,18)$ & 1/9\\[3pt]
+7 & $\frac{0.67}{s}\,R_d(0.9,18)^2\,R_d(0.15,20)$ & 1/4\\[3pt]
+8 & $-\frac{3.76}{s}\,R_d(1,19)^2\,R_d(0.23,20)$ & 1/100\\\bottomrule
+\end{tabular}
+\end{center}
+Questi valori sono stati trovati iterando numericamente su posizione degli zeri, $m_d$ e $K_c$, poi arrotondati.
+
+\subsection{Passo 5 -- verifica}
+\begin{center}\small
+\begin{tabular}{cccccccccc}
+\toprule
+P & $\omega_c$ & PM & $e_r$ & $e_{d_a}$ & $e_{d_p}$ & $e_{d_s}$ & $\hat s$ & $t_r$ & $t_{s,5\%}$\\\midrule
+5 & 1.74 & 62\degree{} & 0 & 0.58 & $6.6\cdot10^{-5}$ & $2.7\cdot10^{-5}$ & 6.2\% & 1.16 & 1.6\\
+  &      &     & ($<0.15$) & ($<5.8$) & ($<3.6\cdot10^{-4}$) & ($<1.25\cdot10^{-4}$) & ($<12$) & ($<2.5$) & ($<5$)\\
+6 & 1.98 & 61\degree{} & 0 & 0 & 0.103 & $7\cdot10^{-7}$ & 4.3\% & 1.22 & 3.2\\
+  &      &     & ($<0.35$) & ($<0.0175$) & ($<0.375$) & ($<3.3\cdot10^{-5}$) & ($\le9$) & ($<2.35$) & ($<8$)\\
+7 & 3.03 & 62\degree{} & 0 & 0.16 & $6.8\cdot10^{-4}$ & $1.7\cdot10^{-4}$ & 4.9\% & 0.72 & 1.9\\
+  &      &     & ($<0.15$) & ($<2.14$) & ($<5.1\cdot10^{-3}$) & ($<1.6\cdot10^{-3}$) & ($<13$) & ($<1.8$) & ($<6$)\\
+8 & 2.14 & 64\degree{} & 0 & 0 & 0.050 & $7.7\cdot10^{-6}$ & 7.0\% & 0.92 & 6.4\\
+  &      &     & ($<0.25$) & ($<0.01$) & ($<0.94$) & ($<1.6\cdot10^{-5}$) & ($<14$) & ($<2.5$) & ($<13$)\\\bottomrule
+\end{tabular}
+\end{center}
+Tutte le specifiche sono rispettate \ok\ ($e_r=0$ perché l'anello è di tipo 2).
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{fig/steps.pdf}
+\caption{Risposte al gradino normalizzate $y/K_d$ dei controllori progettati (P1--P8).}
+\end{figure}
+
+%=====================================================================
+\section{Esercizi consigliati}
+\begin{enumerate}
+\item In \texttt{P1.m} cambia \texttt{wcs} (0.8, 1.0, 1.2) e la posizione dello zero della rete attenuatrice ($\omega_c/10$, $\omega_c/4$): osserva $t_s$ e $\hat s$.
+\item In \texttt{P5.m} sostituisci $R_d(0.1,20)$ con una terza $R_d(0.8,18)$: $\omega_c$ crolla a $0.38\rads$, PM $38\degree{}$, $\hat s\approx41\%$, $t_s\approx22$\,s.
+\item Su Nichols (\texttt{ngrid}) controlla che $L$ non entri nelle curve $|T|=T_p$ e $|S|=S_p$.
+\end{enumerate}
+\noindent\emph{Nota}: $t_r$ è il tempo per raggiungere il 100\%, $t_s$ usa la banda $\pm5\%$.
+
+\end{document}
